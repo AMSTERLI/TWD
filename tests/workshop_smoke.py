@@ -514,6 +514,21 @@ with TestClient(app) as client:
     assert abs(uv_records[0]["amount"] - 18) < 1e-9
     uv_list = client.get("/workshop/uv")
     assert uv_list.status_code == 200 and 'data-selection-amount-total-all="18.00"' in uv_list.text
+    assert 'type="date" name="reported_from"' in uv_list.text
+    assert 'type="date" name="reported_to"' in uv_list.text
+    filter_form = re.search(r'<form class="searchbar workshop-filterbar">(.*?)</form>', uv_list.text, re.S).group(1)
+    assert re.findall(r'<option value="([^"]*)"', filter_form) == ["", "\u5370\u5237", "\u6253\u5370"]
+    with repo.connect() as conn:
+        uv_day = conn.execute("SELECT date(reported_at, '+8 hours') FROM workshop_records WHERE id = ?", (uv_records[0]["id"],)).fetchone()[0]
+    for process, expected in (("", "18.00"), ("\u5370\u5237", "18.00"), ("\u6253\u5370", "0.00")):
+        filtered_uv = client.get("/workshop/uv", params={
+            "employee_name": process, "reported_from": uv_day, "reported_to": uv_day,
+        })
+        assert filtered_uv.status_code == 200
+        assert f'data-selection-amount-total-all="{expected}"' in filtered_uv.text
+        assert f'type="date" name="reported_from" value="{uv_day}"' in filtered_uv.text
+    excluded_uv = client.get("/workshop/uv", params={"reported_from": "1900-01-01", "reported_to": "1900-01-02"})
+    assert 'data-selection-amount-total-all="0.00"' in excluded_uv.text
     assert "uv-note" in uv_list.text and "\u8fd4\u5de5" in uv_list.text
     assert f'data-request-edit-url="/workshop/uv/records/{uv_records[0]["id"]}/edit-request"' in uv_list.text
     assert f'data-request-delete-url="/workshop/uv/records/{uv_records[0]["id"]}/delete-request"' in uv_list.text
