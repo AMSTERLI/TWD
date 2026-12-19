@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}修改刻模记录 · TWD 订单系统{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>修改刻模记录</h1><p>{{ record.order_no }} / {{ record.product_name or '-' }}</p></div></div>
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+<form method="post" class="order-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <section class="form-section"><div class="form-grid cols-3">
+    <label>材质<select name="material" required>{% for item in department.materials %}<option{% if item == record.material %} selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+    <label>尺寸 mm<input name="size_text" maxlength="50" value="{{ record.size_text or '' }}"></label>
+    <label>规格<select name="spec" required>{% for item in department.specs %}<option{% if item == record.spec %} selected{% endif %}>{{ item }}</option>{% endfor %}</select></label>
+    <label>数量<input type="number" name="quantity" min="1" step="1" required value="{{ record.quantity }}"></label>
+    <label>金额<input type="number" name="unit_price" min="0" step="any" required value="{{ record.unit_price }}"></label>
+    {% if user.role != 'admin' %}<label>修改原因<textarea name="reason" maxlength="1000" required>{{ record.reason or '' }}</textarea></label>{% endif %}
+  </div></section>
+  <div class="form-actions"><a class="button" href="/workshop/mold">取消</a><button class="button primary">{{ '保存修改' if user.role == 'admin' else '提交修改申请' }}</button></div>
+</form>
+{% endblock %}

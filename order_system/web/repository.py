@@ -680,6 +680,7 @@ class Repository:
         quantity: int,
         unit_price: float,
         reason: str,
+        mold_fields: dict[str, str] | None = None,
     ) -> int:
         quantity = int(quantity or 0)
         reason = str(reason or "").strip()
@@ -694,15 +695,22 @@ class Repository:
             raise ValueError("修改原因不能超过 1000 个字")
         with self.connect(write=True) as conn:
             record = conn.execute(
-                """SELECT w.id, w.order_id, w.order_no, w.department_key, w.department_name, w.quantity, w.unit_price
+                """SELECT w.id, w.order_id, w.order_no, w.department_key, w.department_name, w.quantity, w.unit_price, w.material, w.size_text, w.spec
                    FROM workshop_records w
                    WHERE w.id = ? AND (? = '' OR w.department_key = ?)""",
                 (int(record_id), department_key, department_key),
             ).fetchone()
             if not record:
                 raise ValueError("车间报到记录不存在")
-            if int(record["quantity"] or 1) == quantity and abs(float(record["unit_price"] or 0) - unit_price) < 1e-9:
-                raise ValueError("数量和金额都没有变化")
+            details = {}
+            changes = []
+            if department_key == "mold" and mold_fields:
+                for key, label in (("material", "材质"), ("size_text", "尺寸"), ("spec", "规格")):
+                    if (record[key] or "") != mold_fields[key]:
+                        details[key] = mold_fields[key]
+                        changes.append(f"{label}从{record[key] or '空'}修改为{details[key] or '空'}")
+            if not changes and int(record["quantity"] or 1) == quantity and abs(float(record["unit_price"] or 0) - unit_price) < 1e-9:
+                raise ValueError("记录没有变化")
             existing = conn.execute(
                 """SELECT id FROM order_edit_requests
                    WHERE workshop_record_id = ? AND requester_id = ? AND status = 'pending'
@@ -712,7 +720,6 @@ class Repository:
             ).fetchone()
             if existing:
                 raise ValueError("这条刻模记录已有待审批的数量修改申请")
-            changes = []
             old_quantity = int(record["quantity"] or 1)
             old_unit_price = float(record["unit_price"] or 0)
             if old_quantity != quantity:
@@ -733,7 +740,7 @@ class Repository:
                     summary[:1000],
                     quantity,
                     int(record_id),
-                    json.dumps({"quantity": quantity, "unit_price": unit_price}, ensure_ascii=False, separators=(",", ":")),
+                    json.dumps({"quantity": quantity, "unit_price": unit_price, **details}, ensure_ascii=False, separators=(",", ":")),
                 ),
             )
             return int(cursor.lastrowid)
@@ -813,8 +820,11 @@ class Repository:
                 if quantity <= 0:
                     raise ValueError("数量必须大于 0")
                 cursor = conn.execute(
-                    "UPDATE workshop_records SET quantity = ?, unit_price = ? WHERE id = ? AND order_id = ?",
-                    (quantity, unit_price, int(row["workshop_record_id"] or 0), int(row["order_id"])),
+                    """UPDATE workshop_records SET quantity = ?, unit_price = ?,
+                       material = COALESCE(?, material), size_text = COALESCE(?, size_text),
+                       spec = COALESCE(?, spec) WHERE id = ? AND order_id = ?""",
+                    (quantity, unit_price, payload.get("material"), payload.get("size_text"), payload.get("spec"),
+                     int(row["workshop_record_id"] or 0), int(row["order_id"])),
                 )
                 if cursor.rowcount != 1:
                     raise ValueError("车间报到记录不存在")
@@ -2018,6 +2028,7 @@ class Repository:
         quantity: float,
         unit_price: float,
         mold_fee: float,
+        mold_fields: dict[str, str] | None = None,
     ) -> str:
         department_key = str(department_key or "").strip()
         quantity = float(quantity or 0)
@@ -2039,9 +2050,11 @@ class Repository:
                 raise ValueError("\u8f66\u95f4\u8bb0\u5f55\u4e0d\u5b58\u5728")
             conn.execute(
                 """UPDATE workshop_records
-                   SET quantity = ?, unit_price = ?, mold_fee = ?
+                   SET quantity = ?, unit_price = ?, mold_fee = ?,
+                       material = COALESCE(?, material), size_text = COALESCE(?, size_text), spec = COALESCE(?, spec)
                    WHERE id = ?""",
-                (quantity, unit_price, mold_fee, int(record_id)),
+                (quantity, unit_price, mold_fee, (mold_fields or {}).get("material"),
+                 (mold_fields or {}).get("size_text"), (mold_fields or {}).get("spec"), int(record_id)),
             )
             return str(row["order_no"])
     def create_workshop_records(

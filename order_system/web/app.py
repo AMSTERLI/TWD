@@ -2495,6 +2495,53 @@ async def workshop_record_delete(request: Request, department_key: str, record_i
     return RedirectResponse(f"/workshop/{department_key}", status_code=303)
 
 
+@app.api_route("/workshop/mold/records/{record_id}/edit", methods=["GET", "POST"], response_class=HTMLResponse)
+async def mold_record_edit(request: Request, record_id: int):
+    user, denied = require_page(request, {"workshop", "admin"})
+    if denied:
+        return denied
+    if not workshop_unlocked(request, "mold"):
+        return RedirectResponse("/workshop", status_code=303)
+    rows = await run_in_threadpool(repo.workshop_record_rows, [record_id], "mold")
+    if not rows:
+        return Response("刻模记录不存在", status_code=404)
+    record = rows[0]
+    department = workshop_department("mold")
+    error = ""
+    if request.method == "POST":
+        form = await request.form()
+        if not valid_form_csrf(request, str(form.get("csrf") or "")):
+            return Response(status_code=400)
+        fields = {key: str(form.get(key) or "").strip() for key in ("material", "size_text", "spec")}
+        record.update(fields)
+        for key in ("quantity", "unit_price", "reason"):
+            record[key] = str(form.get(key) or "").strip()
+        try:
+            if fields["material"] not in department["materials"] or fields["spec"] not in department["specs"]:
+                raise ValueError("请选择有效的材质和规格")
+            if len(fields["size_text"]) > 50:
+                raise ValueError("尺寸不能超过 50 个字")
+            if not re.fullmatch(r"[0-9]{1,18}", record["quantity"]) or int(record["quantity"]) <= 0:
+                raise ValueError("数量必须为正整数")
+            quantity = int(record["quantity"])
+            if not re.fullmatch(r"[0-9]{1,15}(?:[.][0-9]+)?", record["unit_price"]):
+                raise ValueError("请填写非负金额")
+            amount = float(record["unit_price"])
+            if user["role"] == "admin":
+                await run_in_threadpool(repo.update_workshop_record_values, record_id, "mold", quantity,
+                                        amount, record["mold_fee"], fields)
+                await run_in_threadpool(repo.audit, user, "workshop.update", f"mold:{record_id}", client_ip(request))
+                return RedirectResponse("/workshop/mold", status_code=303)
+            request_id = await run_in_threadpool(repo.create_workshop_quantity_request, record_id, "mold",
+                                                 user, quantity, amount, record["reason"], fields)
+            await run_in_threadpool(repo.audit, user, "workshop.quantity_request", f"mold:{record_id}:{request_id}", client_ip(request))
+            return RedirectResponse("/messages", status_code=303)
+        except ValueError as exc:
+            error = str(exc)
+    return templates.TemplateResponse(request, "mold_record_edit.html",
+        page_context(request, department=department, record=record, error=error), status_code=422 if error else 200)
+
+
 @app.get("/workshop/{department_key}/records/{record_id}/edit-request", response_class=HTMLResponse)
 def workshop_record_edit_request_page(request: Request, department_key: str, record_id: int):
     _, denied = require_page(request, {"workshop"})

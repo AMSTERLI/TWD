@@ -634,7 +634,7 @@ with TestClient(app) as client:
     assert ">&#20135;&#21697;<" not in list_page.text and ">&#23458;&#25143;<" not in list_page.text and ">&#37096;&#38376;<" not in list_page.text
     assert 'data-request-edit-url="/workshop/mold/records/' not in list_page.text
     assert 'data-request-edit-mode="prompt"' not in list_page.text
-    assert 'data-workshop-quantity-url="/workshop/mold/records/' in list_page.text
+    assert 'data-request-edit-url="/workshop/mold/records/' in list_page.text
     assert 'data-workshop-quantity="2"' in list_page.text
     assert 'data-select-all' in list_page.text and 'data-requires-selection' in list_page.text
     wide_date_page = client.get("/workshop/mold?reported_from=1900-01-01&reported_to=2999-12-31")
@@ -721,7 +721,7 @@ with TestClient(app) as client:
     assert abs(updated_press_record["amount"] - 14) < 1e-9
     admin_mold_list = client.get("/workshop/mold")
     assert 'data-delete-url="/workshop/mold/records/' in admin_mold_list.text
-    assert 'data-workshop-edit-url="/workshop/mold/records/' in admin_mold_list.text
+    assert 'data-edit-url="/workshop/mold/records/' in admin_mold_list.text
     assert 'data-csrf="' in admin_mold_list.text
     admin_mold_update = client.post(
         f"/workshop/mold/records/{records[1]['id']}/update",
